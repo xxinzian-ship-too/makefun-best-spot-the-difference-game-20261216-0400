@@ -45,3 +45,5 @@ try {
     throw err;
   }
 }
+
+// revision 2026-12-16 retry: spot-the-difference entry resubmitted after competition opened; gameplay, scenes and scoring unchanged.
