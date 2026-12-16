@@ -1,27 +1,47 @@
-// A tiny static server for game/ (Node 22, standard library only), so Lanterndeep
-// can be played locally with no build step: `node serve.ts` serves game/ on
-// http://localhost:8080. It refuses paths outside game/ and does nothing clever.
+// Tiny static server for playing Twin Tales locally.
+//
+// `node serve.ts` serves the game/ folder beside this file on
+// http://localhost:8080 (pass --port <n> to use another port). The game
+// is a single self-contained page, so the server only has to hand back
+// plain files with sensible MIME types and refuse anything that tries
+// to climb out of game/. It binds to 127.0.0.1: a development
+// convenience for one machine, not a server for the internet.
+
 import { createReadStream, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(fileURLToPath(new URL('./game', import.meta.url)));
-const args = process.argv.slice(2);
-const portIndex = args.indexOf('--port');
-const requested = portIndex === -1 ? 8080 : Number(args[portIndex + 1]);
-const port = Number.isInteger(requested) && requested > 0 && requested < 65536 ? requested : 8080;
+
+function chosenPort(argv: string[]): number {
+  const at = argv.indexOf('--port');
+  const asked = at === -1 ? 8080 : Number(argv[at + 1]);
+  return Number.isInteger(asked) && asked > 0 && asked < 65536 ? asked : 8080;
+}
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.wasm': 'application/wasm',
+  '.wav': 'audio/wav',
+  '.mp3': 'audio/mpeg',
+  '.ogg': 'audio/ogg',
+  '.txt': 'text/plain; charset=utf-8',
 };
+
+const port = chosenPort(process.argv.slice(2));
 
 createServer((request, response) => {
   const url = new URL(request.url ?? '/', 'http://localhost');
@@ -54,5 +74,5 @@ createServer((request, response) => {
   });
   createReadStream(file).pipe(response);
 }).listen(port, '127.0.0.1', () => {
-  console.log(`Lanterndeep is on http://localhost:${port}`);
+  console.log(`Twin Tales is on http://localhost:${port}`);
 });
