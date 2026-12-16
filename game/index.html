@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Twin Tales — Spot the Difference</title>
+<style>
+  html,body{margin:0;padding:0;background:#1d2433;height:100%;overflow:hidden}
+  #wrap{display:flex;align-items:center;justify-content:center;height:100%}
+  canvas{background:#f7ecd2;box-shadow:0 18px 60px rgba(0,0,0,.55);border-radius:10px;cursor:pointer}
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="game" width="1280" height="800"></canvas></div>
+<script>
+"use strict";
+// Twin Tales: an original spot-the-difference game. Two near-identical
+// hand-drawn scenes side by side; click a difference on either panel.
+// Three storybook levels, timer, mistakes, hints, markers and a counter.
+const cv=document.getElementById("game"), ctx=cv.getContext("2d");
+const W=1280,H=800, PANEL_W=590, PANEL_H=560, PANEL_Y=150;
+const LEFT_X=35, RIGHT_X=655;
+let level=0, found=new Set(), mistakes=0, hints=3, started=0, elapsed=0;
+let state="title", flash=null, hintAt=null, totalTime=0;
+
+// Each level: a scene painter plus its differences. A difference is
+// {x,y,r,label} in panel coordinates; painters read `diff(id)` to mutate
+// the right-hand panel only.
+const LEVELS=[
+ {name:"Level 1 · The Garden Gate", paint:paintGarden, diffs:[
+   {id:"sun",x:505,y:78,r:46,label:"sun colour"},
+   {id:"bird",x:150,y:96,r:34,label:"missing bird"},
+   {id:"window",x:318,y:252,r:40,label:"window curtains"},
+   {id:"cat",x:452,y:462,r:44,label:"cat tail"},
+   {id:"flower",x:108,y:478,r:36,label:"extra flower"},
+   {id:"apple",x:96,y:238,r:34,label:"apple count"},
+   {id:"cloud",x:330,y:74,r:48,label:"cloud shape"},
+ ]},
+ {name:"Level 2 · The Little Harbour", paint:paintHarbour, diffs:[
+   {id:"sail",x:300,y:250,r:52,label:"sail stripe"},
+   {id:"lighthouse",x:512,y:190,r:46,label:"lighthouse bands"},
+   {id:"flag",x:300,y:128,r:32,label:"flag"},
+   {id:"gull",x:120,y:110,r:34,label:"seagull"},
+   {id:"barrel",x:470,y:486,r:40,label:"barrel"},
+   {id:"wave",x:150,y:430,r:44,label:"wave crest"},
+   {id:"moon",x:84,y:70,r:38,label:"moon"},
+   {id:"boat2",x:452,y:356,r:44,label:"small boat colour"},
+ ]},
+ {name:"Level 3 · The Night Market", paint:paintMarket, diffs:[
+   {id:"lantern",x:150,y:120,r:40,label:"lantern colour"},
+   {id:"sign",x:330,y:150,r:46,label:"shop sign"},
+   {id:"umbrella",x:480,y:250,r:50,label:"umbrella stripes"},
+   {id:"melon",x:180,y:420,r:42,label:"melon pile"},
+   {id:"cat2",x:500,y:470,r:42,label:"sleeping cat"},
+   {id:"star",x:520,y:70,r:34,label:"star"},
+   {id:"jar",x:330,y:430,r:40,label:"jar lid"},
+   {id:"bunting",x:300,y:60,r:52,label:"bunting"},
+   {id:"window2",x:90,y:260,r:40,label:"lit window"},
+ ]},
+];
+function diff(id){ return currentSide==="right" && LEVELS[level].diffs.some(d=>d.id===id); }
+let currentSide="left";
+
+function rr(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r);}
+function circ(x,y,r,c){ctx.fillStyle=c;ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill();}
+function ell(x,y,rx,ry,c){ctx.fillStyle=c;ctx.beginPath();ctx.ellipse(x,y,rx,ry,0,0,7);ctx.fill();}
+function tri(x1,y1,x2,y2,x3,y3,c){ctx.fillStyle=c;ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.lineTo(x3,y3);ctx.closePath();ctx.fill();}
+function rect(x,y,w,h,c){ctx.fillStyle=c;ctx.fillRect(x,y,w,h);}
+function line(x1,y1,x2,y2,c,w){ctx.strokeStyle=c;ctx.lineWidth=w||4;ctx.lineCap="round";ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();}
+function text(s,x,y,size,c,align,weight){ctx.fillStyle=c;ctx.font=(weight||"700")+" "+size+"px Georgia,serif";ctx.textAlign=align||"center";ctx.fillText(s,x,y);}
+
+function paintGarden(ox,oy){
+  rect(ox,oy,PANEL_W,PANEL_H,"#bfe3f2");
+  circ(ox+505,oy+78,42,diff("sun")?"#f28c4b":"#ffd94d");
+  ell(ox+330,oy+74,diff("cloud")?86:62,26,"#ffffff"); ell(ox+300,oy+88,44,20,"#ffffff");
+  ell(ox+120,oy+64,52,20,"#ffffff");
+  if(!diff("bird")){ ell(ox+150,oy+96,20,13,"#4a7fb5"); circ(ox+166,oy+88,9,"#4a7fb5"); tri(ox+174,oy+88,ox+188,oy+92,ox+174,oy+96,"#f2a541"); }
+  rect(ox,oy+400,PANEL_W,160,"#8fce6e");
+  ell(ox+120,oy+420,190,42,"#7cc45e"); ell(ox+480,oy+430,190,46,"#7cc45e");
+  // cottage
+  rect(ox+240,oy+250,190,170,"#fdf3d8"); tri(ox+222,oy+252,ox+335,oy+158,ox+448,oy+252,"#c95d4e");
+  rect(ox+318,oy+330,44,90,"#8a5a3b"); circ(ox+352,oy+378,4,"#ffd94d");
+  rect(ox+262,oy+282,44,44,"#a8d8ea"); rect(ox+368,oy+282,44,44,"#a8d8ea");
+  if(diff("window")){ rect(ox+262,oy+282,20,44,"#e86a92"); rect(ox+390,oy+282,20,44,"#e86a92"); }
+  else { rect(ox+262,oy+282,44,12,"#e86a92"); rect(ox+368,oy+282,44,12,"#e86a92"); }
+  line(ox+284,oy+282,ox+284,oy+326,"#fdf3d8",4); line(ox+390,oy+282,ox+390,oy+326,"#fdf3d8",4);
+  // apple tree
+  rect(ox+88,oy+300,18,130,"#8a5a3b"); circ(ox+96,oy+238,72,"#4e9b47"); circ(ox+52,oy+272,44,"#5cab52"); circ(ox+142,oy+272,44,"#5cab52");
+  const apples=diff("apple")?[[76,214],[120,232],[96,268]]:[[76,214],[120,232],[96,268],[58,250],[134,262]];
+  for(const [ax,ay] of apples) circ(ox+ax,oy+ay,9,"#d64541");
+  // fence + path
+  for(let i=0;i<7;i++) rect(ox+452+i*20,oy+392,10,52,"#e8dcc0");
+  rect(ox+448,oy+406,140,8,"#e8dcc0");
+  tri(ox+318,oy+420,ox+362,oy+420,ox+398,oy+560,"#e8d3a8"); tri(ox+318,oy+420,ox+282,oy+560,ox+398,oy+560,"#e8d3a8");
+  // flowers
+  const cols=["#e86a92","#f2a541","#9b7ed9","#ffffff"];
+  for(let i=0;i<14;i++){ const fx=ox+36+(i*41)%540, fy=oy+478+((i*29)%58);
+    if(diff("flower")&&i===2) continue;
+    circ(fx,fy,8,cols[i%4]); circ(fx,fy,3,"#ffd94d"); }
+  if(diff("flower")){ circ(ox+108,oy+478,13,"#d64541"); circ(ox+108,oy+478,5,"#ffd94d"); }
+  // cat
+  ell(ox+452,oy+478,40,26,"#f2a541"); circ(ox+486,oy+456,20,"#f2a541");
+  tri(ox+472,oy+442,ox+478,oy+424,ox+488,oy+440,"#f2a541"); tri(ox+492,oy+440,ox+502,oy+424,ox+506,oy+444,"#f2a541");
+  if(diff("cat")) line(ox+416,oy+470,ox+388,oy+430,"#f2a541",10);
+  else line(ox+416,oy+486,ox+380,oy+500,"#f2a541",10);
+  circ(ox+492,oy+454,3,"#263238"); line(ox+498,oy+464,ox+506,oy+466,"#263238",2);
+}
+function paintHarbour(ox,oy){
+  rect(ox,oy,PANEL_W,PANEL_H,"#2e4a6b");
+  circ(ox+84,oy+70,30,diff("moon")?"#f7ecd2":"#e8e2cc");
+  if(diff("moon")) circ(ox+98,oy+62,26,"#2e4a6b");
+  for(let i=0;i<26;i++) circ(ox+((i*97)%560)+14,oy+((i*53)%170)+16,2,"#ffffff");
+  rect(ox,oy+330,PANEL_W,230,"#3d7ea6");
+  for(let i=0;i<8;i++){ const wy=oy+372+i*24;
+    ctx.strokeStyle="#7fc4dd";ctx.lineWidth=3;ctx.beginPath();
+    for(let x=0;x<=PANEL_W;x+=20) ctx.lineTo(ox+x,wy+Math.sin(x/38+i)*5);
+    ctx.stroke(); }
+  if(!diff("wave")){ ell(ox+150,oy+430,46,14,"#ffffff"); ell(ox+128,oy+420,26,11,"#ffffff"); }
+  // lighthouse
+  tri(ox+486,oy+330,ox+500,oy+150,ox+532,oy+150, diff("lighthouse")?"#e8e2cc":"#e8e2cc");
+  tri(ox+492,oy+268,ox+540,oy+268,ox+536,oy+222,"#d64541");
+  if(!diff("lighthouse")) tri(ox+496,oy+196,ox+534,oy+196,ox+532,oy+164,"#d64541");
+  rect(ox+494,oy+122,44,30,"#ffd94d"); tri(ox+488,oy+124,ox+516,oy+96,ox+544,oy+124,"#263238");
+  tri(ox+538,oy+132,ox+640,oy+96,ox+640,oy+190,"rgba(255,217,77,.28)");
+  rect(ox+430,oy+330,160,26,"#6b7c8c");
+  // big boat
+  tri(ox+196,oy+356,ox+404,oy+356,ox+368,oy+404,"#8a5a3b"); rect(ox+196,oy+340,208,18,"#a9714b");
+  line(ox+300,oy+340,ox+300,oy+128,"#5d4037",6);
+  tri(ox+308,oy+140,ox+308,oy+330,ox+392,oy+330,"#fdf3d8");
+  if(diff("sail")) tri(ox+308,oy+210,ox+308,oy+262,ox+356,oy+262,"#4a7fb5");
+  tri(ox+292,oy+150,ox+292,oy+330,ox+222,oy+330,"#f2e3c2");
+  if(!diff("flag")) tri(ox+300,oy+128,ox+340,oy+138,ox+300,oy+150,"#d64541");
+  else tri(ox+300,oy+128,ox+340,oy+138,ox+300,oy+150,"#4a7fb5");
+  // small boat
+  tri(ox+408,oy+356,ox+496,oy+356,ox+478,oy+386,diff("boat2")?"#4e9b47":"#c95d4e");
+  line(ox+452,oy+356,ox+452,oy+292,"#5d4037",4);
+  tri(ox+458,oy+300,ox+458,oy+350,ox+492,oy+350,"#ffffff");
+  if(!diff("gull")){ ctx.strokeStyle="#ffffff";ctx.lineWidth=4;ctx.beginPath();
+    ctx.arc(ox+104,oy+110,17,3.4,5.9);ctx.stroke();ctx.beginPath();ctx.arc(ox+138,oy+110,17,3.4,5.9);ctx.stroke(); }
+  // dock + barrels
+  rect(ox,oy+470,330,18,"#8a5a3b");
+  for(let i=0;i<5;i++) rect(ox+24+i*66,oy+486,12,60,"#6d452a");
+  ell(ox+70,oy+448,24,24,"#a9714b"); ell(ox+122,oy+448,24,24,"#a9714b");
+  if(!diff("barrel")) ell(ox+470,oy+486,26,30,"#a9714b");
+  else { ell(ox+470,oy+500,26,16,"#7fc4dd"); }
+  circ(ox+250,oy+446,14,"#ffd94d"); rect(ox+242,oy+456,16,16,"#5d4037");
+}
+function paintMarket(ox,oy){
+  rect(ox,oy,PANEL_W,PANEL_H,"#33284d");
+  for(let i=0;i<30;i++) circ(ox+((i*83)%560)+14,oy+((i*41)%150)+12,2,"#ffffff");
+  if(!diff("star")){ text("★",ox+520,oy+82,34,"#ffd94d"); }
+  // bunting
+  for(let i=0;i<9;i++){ const bx=ox+70+i*56, by=oy+52+Math.sin(i/8*Math.PI)*26;
+    tri(bx,by,bx+30,by,bx+15,by+30,["#e86a92","#f2a541","#4ecdc4","#ffd94d"][i%4]); }
+  if(diff("bunting")) tri(ox+300,oy+78,ox+330,oy+78,ox+315,oy+108,"#ffffff");
+  // buildings
+  rect(ox+30,oy+170,150,300,"#4a3a63"); rect(ox+410,oy+150,150,320,"#54406e");
+  rect(ox+196,oy+210,200,260,"#5d4a7a");
+  rect(ox+66,oy+230,44,54,diff("window2")?"#33284d":"#ffd94d");
+  rect(ox+452,oy+210,44,54,"#ffd94d"); rect(ox+252,oy+250,40,48,"#ffd94d"); rect(ox+312,oy+250,40,48,"#ffe9a8");
+  // sign
+  rr(ox+272,oy+126,116,44,8); ctx.fillStyle=diff("sign")?"#4ecdc4":"#e86a92"; ctx.fill();
+  text(diff("sign")?"TEA":"CAKE",ox+330,oy+157,26,"#ffffff");
+  // lanterns
+  for(const [lx,ly,c] of [[150,120,"#e86a92"],[452,110,"#f2a541"],[96,330,"#4ecdc4"]]){
+    line(ox+lx,oy+ly-44,ox+lx,oy+ly-24,"#ffd94d",3);
+    ell(ox+lx,oy+ly,26,32,(diff("lantern")&&lx===150)?"#4ecdc4":c);
+    ell(ox+lx,oy+ly,12,20,"rgba(255,255,255,.35)"); }
+  // stalls
+  rect(ox,oy+470,PANEL_W,90,"#241c38");
+  tri(ox+120,oy+330,ox+250,oy+330,ox+230,oy+290,"#c95d4e"); tri(ox+120,oy+330,ox+140,oy+290,ox+230,oy+290,"#e8e2cc");
+  rect(ox+128,oy+330,114,120,"#8a5a3b");
+  // umbrella stall right
+  for(let i=0;i<6;i++) tri(ox+480,oy+212,ox+402+i*26,oy+282,ox+428+i*26,oy+282,
+    (diff("umbrella")?["#4ecdc4","#ffffff"]:["#e86a92","#ffffff"])[i%2]);
+  line(ox+480,oy+250,ox+480,oy+450,"#5d4037",6); rect(ox+410,oy+420,150,34,"#8a5a3b");
+  // melons + jars
+  const melons=diff("melon")?4:6;
+  for(let i=0;i<melons;i++) ell(ox+150+(i%3)*44,oy+436-Math.floor(i/3)*30,24,18,"#4e9b47");
+  for(let i=0;i<3;i++){ ell(ox+300+i*44,oy+438,18,24,"#b5654d");
+    rect(ox+288+i*44,oy+408,24,10,(diff("jar")&&i===1)?"#4ecdc4":"#ffd94d"); }
+  // sleeping cat
+  if(!diff("cat2")){ ell(ox+500,oy+486,38,18,"#3a3a44"); circ(ox+532,oy+476,15,"#3a3a44");
+    tri(ox+522,oy+466,ox+526,oy+452,ox+534,oy+464,"#3a3a44"); text("z",ox+552,oy+448,22,"#cfd8dc"); }
+  else { ell(ox+500,oy+486,38,18,"#f2a541"); circ(ox+532,oy+476,15,"#f2a541");
+    tri(ox+522,oy+466,ox+526,oy+452,ox+534,oy+464,"#f2a541"); }
+}
+
+function drawPanel(ox,side){
+  ctx.save(); rr(ox,PANEL_Y,PANEL_W,PANEL_H,14); ctx.clip();
+  currentSide=side;
+  LEVELS[level].paint(ox,PANEL_Y);
+  ctx.restore();
+  ctx.strokeStyle="#8a5a3b";ctx.lineWidth=5;rr(ox,PANEL_Y,PANEL_W,PANEL_H,14);ctx.stroke();
+  for(const d of LEVELS[level].diffs){
+    if(found.has(d.id)){
+      ctx.strokeStyle="#2e9e5b";ctx.lineWidth=5;
+      ctx.beginPath();ctx.arc(ox+d.x,PANEL_Y+d.y,d.r,0,7);ctx.stroke();
+      circ(ox+d.x+d.r*0.72,PANEL_Y+d.y-d.r*0.72,13,"#2e9e5b");
+      text("✓",ox+d.x+d.r*0.72,PANEL_Y+d.y-d.r*0.72+6,17,"#ffffff");
+    }
+  }
+  if(hintAt&&side==="left"){
+    ctx.strokeStyle="#e86a92";ctx.lineWidth=4;ctx.setLineDash([8,7]);
+    ctx.beginPath();ctx.arc(ox+hintAt.x,PANEL_Y+hintAt.y,hintAt.r+14,0,7);ctx.stroke();ctx.setLineDash([]);
+  }
+}
+function fmt(s){return Math.floor(s/60)+":"+String(Math.floor(s%60)).padStart(2,"0");}
+function draw(){
+  rect(0,0,W,H,"#f7ecd2");
+  text("Twin Tales",W/2,58,46,"#5d4037");
+  const total=LEVELS[level].diffs.length, remain=total-found.size;
+  text(LEVELS[level].name,LEFT_X+8,112,25,"#5d4037","left");
+  text("Found "+found.size+" / "+total+"   ·   "+remain+" remaining",W/2,112,26,"#2e9e5b");
+  text("Time "+fmt(elapsed)+"   Mistakes "+mistakes+"   Hints "+hints+" (H)",RIGHT_X+PANEL_W-8,112,22,"#5d4037","right");
+  drawPanel(LEFT_X,"left"); drawPanel(RIGHT_X,"right");
+  text("Click a difference on either picture.  H = hint · R = restart level",W/2,762,21,"#8a6d4b","center","400");
+  if(flash){ text(flash.msg,W/2,730,26,flash.ok?"#2e9e5b":"#c0392b"); }
+  if(state==="title"){
+    rect(0,0,W,H,"rgba(29,36,51,.72)");
+    rr(340,190,600,380,22);ctx.fillStyle="#fdf6e0";ctx.fill();
+    text("Twin Tales",W/2,280,58,"#5d4037");
+    text("Two pictures. A handful of tiny lies.",W/2,330,26,"#8a6d4b","center","400");
+    text("Spot every difference across three storybook scenes:",W/2,386,23,"#5d4037","center","400");
+    text("the garden gate, the little harbour, the night market.",W/2,420,23,"#5d4037","center","400");
+    rr(500,462,280,64,32);ctx.fillStyle="#2e9e5b";ctx.fill();
+    text("▶  Start spotting",W/2,504,27,"#ffffff");
+  }
+  if(state==="levelclear"||state==="win"){
+    rect(0,0,W,H,"rgba(29,36,51,.62)");
+    rr(360,220,560,320,22);ctx.fillStyle="#fdf6e0";ctx.fill();
+    text(state==="win"?"Every tale told!":"Level complete!",W/2,318,46,"#5d4037");
+    text("Time "+fmt(elapsed)+" · Mistakes "+mistakes,W/2,376,26,"#8a6d4b","center","400");
+    rr(500,420,280,64,32);ctx.fillStyle="#2e9e5b";ctx.fill();
+    text(state==="win"?"▶  Play again":"▶  Next level",W/2,462,27,"#ffffff");
+  }
+}
+function startLevel(n){
+  level=n;found=new Set();mistakes=0;hints=3;hintAt=null;flash=null;
+  started=performance.now();elapsed=0;state="play";draw();
+}
+function tick(){
+  if(state==="play"){elapsed=(performance.now()-started)/1000;draw();}
+  requestAnimationFrame(tick);
+}
+cv.addEventListener("click",e=>{
+  const r=cv.getBoundingClientRect();
+  const x=(e.clientX-r.left)*W/r.width, y=(e.clientY-r.top)*H/r.height;
+  if(state==="title"){ if(x>500&&x<780&&y>462&&y<526) startLevel(0); return; }
+  if(state==="levelclear"){ if(x>500&&x<780&&y>420&&y<484) startLevel(level+1); return; }
+  if(state==="win"){ if(x>500&&x<780&&y>420&&y<484) startLevel(0); return; }
+  let px=null;
+  if(x>=LEFT_X&&x<=LEFT_X+PANEL_W) px=x-LEFT_X;
+  if(x>=RIGHT_X&&x<=RIGHT_X+PANEL_W) px=x-RIGHT_X;
+  if(px===null||y<PANEL_Y||y>PANEL_Y+PANEL_H) return;
+  const py=y-PANEL_Y;
+  const hit=LEVELS[level].diffs.find(d=>!found.has(d.id)&&Math.hypot(px-d.x,py-d.y)<=d.r+8);
+  if(hit){
+    found.add(hit.id);hintAt=null;
+    flash={msg:"Found: "+hit.label+"!",ok:true};
+    if(found.size===LEVELS[level].diffs.length){
+      totalTime+=elapsed;
+      state=(level===LEVELS.length-1)?"win":"levelclear";
+    }
+  }else{
+    mistakes++;flash={msg:"Not a difference — keep looking.",ok:false};
+  }
+  draw();
+});
+document.addEventListener("keydown",e=>{
+  if(e.key==="h"||e.key==="H"){
+    if(state==="play"&&hints>0){
+      const left=LEVELS[level].diffs.filter(d=>!found.has(d.id));
+      if(left.length){hintAt=left[0];hints--;draw();}
+    }
+  }
+  if(e.key==="r"||e.key==="R"){ if(state==="play") startLevel(level); }
+  if(e.key==="Enter"){
+    if(state==="title") startLevel(0);
+    else if(state==="levelclear") startLevel(level+1);
+    else if(state==="win") startLevel(0);
+  }
+});
+// Screenshot modes: real game state, some differences genuinely found.
+const q=new URLSearchParams(location.search);
+const shot=q.get("shot");
+if(shot==="play"){ startLevel(0); ["sun","cat","flower"].forEach(id=>found.add(id)); elapsed=83; state="play"; draw(); }
+else if(shot==="level2"){ startLevel(1); ["sail","flag","barrel","gull"].forEach(id=>found.add(id)); elapsed=147; state="play"; draw(); }
+else if(shot==="level3"){ startLevel(2); ["lantern","sign","melon","cat2","star"].forEach(id=>found.add(id)); elapsed=201; state="play"; draw(); }
+else if(shot==="win"){ startLevel(2); LEVELS[2].diffs.forEach(d=>found.add(d.id)); elapsed=264; state="win"; draw(); }
+else draw();
+if(!shot) requestAnimationFrame(tick);
+</script>
+</body>
+</html>
